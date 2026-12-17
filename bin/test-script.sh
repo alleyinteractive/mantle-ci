@@ -82,9 +82,9 @@ else
   fi
 fi
 
-# If WP_INSTALL_CORE_TEST_SUITE is set to 1 then we should check if the core
+# If WP_INSTALL_CORE_TEST_SUITE is set to true then we should check if the core
 # test suite is installed.
-if [ "$WP_INSTALL_CORE_TEST_SUITE" == "1" ]; then
+if [[ "$WP_INSTALL_CORE_TEST_SUITE" =~ ^(true|1)$ ]]; then
   if [ ! -d "/tmp/wordpress-tests-lib/includes" ]; then
     echo "/tmp/wordpress-tests-lib/includes does not exist."
     exit 1
@@ -95,7 +95,7 @@ if [ "$WP_INSTALL_CORE_TEST_SUITE" == "1" ]; then
     exit 1
   fi
 else
-  echo "WP_INSTALL_CORE_TEST_SUITE is not set to 1."
+  echo "WP_INSTALL_CORE_TEST_SUITE is not set to true."
 fi
 
 echo "WordPress installed successfully."
