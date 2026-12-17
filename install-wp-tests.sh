@@ -334,8 +334,8 @@ install_test_suite() {
   if [ ! -d "$WP_TESTS_DIR" ]; then
     # set up testing suite
     mkdir -p "$WP_TESTS_DIR"
-    cp -r /tmp/wordpress-develop-github/tests/phpunit/includes "$WP_TESTS_DIR"
-    cp -r /tmp/wordpress-develop-github/tests/phpunit/data "$WP_TESTS_DIR"
+    cp -R /tmp/wordpress-develop-github/tests/phpunit/includes "$WP_TESTS_DIR"
+    cp -R /tmp/wordpress-develop-github/tests/phpunit/data "$WP_TESTS_DIR"
   fi
 
   if [ ! -f wp-tests-config.php ]; then
