@@ -83,7 +83,7 @@ mkdir -p "$WP_CORE_DIR/wp-content/plugins"
 download() {
   # Check if the file has been downloaded in the last 72 hours.
   # If it has been, use it instead of downloading it again.
-  if [[ -f $2 ]]; then
+  if [[ -s $2 ]]; then
     if test "$(find "$2" -mtime -3)"; then
       yellow "Using cached $2"
 
@@ -91,25 +91,26 @@ download() {
     fi
   fi
 
-  set +e
+  local tmp="$2.$$.part"
+  local status=0
 
   if command -v curl >/dev/null 2>&1; then
-    curl -L -f -s "$1" > "$2"
+    curl -L -f -s "$1" > "$tmp" || status=$?
   elif command -v wget >/dev/null 2>&1; then
-    wget -nv -O "$2" "$1"
+    wget -nv -O "$tmp" "$1" || status=$?
   else
+    rm -f "$tmp"
     red "Could not find curl or wget"
     exit 1
   fi
 
-  # Exit if the last command failed.
-  # shellcheck disable=SC2181
-  if [ $? -ne 0 ]; then
+  if [ "$status" -ne 0 ]; then
+    rm -f "$tmp"
     echo "Downloading $1 failed"
     exit 1
   fi
 
-  set -e
+  mv "$tmp" "$2"
 }
 
 # Bail if the plugin is already installed.
