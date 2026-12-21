@@ -153,7 +153,7 @@ fi
 download() {
   # Check if the file has been downloaded in the last 72 hours.
   # If it has been, use it instead of downloading it again.
-  if [[ -f $2 ]]; then
+  if [[ -s $2 ]]; then
     if test "$(find "$2" -mtime -3)"; then
       yellow "Using cached $2"
 
@@ -161,21 +161,26 @@ download() {
     fi
   fi
 
+  local tmp="$2.$$.part"
+  local status=0
+
   if command -v curl >/dev/null 2>&1; then
-    curl -f -s -L "$1" > "$2"
+    curl -f -s -L "$1" > "$tmp" || status=$?
   elif command -v wget >/dev/null 2>&1; then
-    wget -nv --location -O "$2" "$1"
+    wget -nv --location -O "$tmp" "$1" || status=$?
   else
+    rm -f "$tmp"
     red "Could not find curl or wget"
     exit 1
   fi
 
-  # Exit if the last command failed.
-  # shellcheck disable=SC2181
-  if [ $? -ne 0 ]; then
+  if [ "$status" -ne 0 ]; then
+    rm -f "$tmp"
     echo "Downloading $1 failed"
     exit 1
   fi
+
+  mv "$tmp" "$2"
 }
 
 # Determine the WordPress core test tag to install and the latest version of
