@@ -209,12 +209,56 @@ else
   WP_TESTS_TAG="$LATEST_VERSION"
 fi
 
-install_wp() {
-  if [ -d "$WP_CORE_DIR" ]; then
-    if [ -f "$WP_CORE_DIR/wp-load.php" ]; then
-      echo "WordPress already installed at [$WP_CORE_DIR]"
-      return
+# Check that WordPress is fully installed. Operating systems can clear old files
+# out of /tmp one at a time and leave a partial installation behind.
+is_wp_installed() {
+  local file
+
+  for file in wp-load.php wp-settings.php wp-includes/version.php wp-admin/includes/upgrade.php; do
+    if [ ! -f "$WP_CORE_DIR/$file" ]; then
+      return 1
     fi
+  done
+}
+
+install_sqlite() {
+  local plugin_dir="$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration"
+  local drop_in="$WP_CORE_DIR/wp-content/db.php"
+
+  if [ ! -f "$plugin_dir/db.copy" ] || [ ! -f "$plugin_dir/load.php" ]; then
+    green "Installing sqlite-database-integration plugin"
+
+    # Install the latest stable release from WordPress.org. The archive extracts
+    # directly to the sqlite-database-integration directory.
+    download "https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip" "$CACHEDIR/sqlite-database-integration.zip"
+
+    unzip -qo "$CACHEDIR/sqlite-database-integration.zip" -d "$WP_CORE_DIR/wp-content/plugins"
+  fi
+
+  # Keep an existing drop-in unless it is the mysqli one that this script installs.
+  if [ -f "$drop_in" ] && ! grep -q "WP_USE_EXT_MYSQL" "$drop_in"; then
+    yellow "db.php already exists, skipping"
+    return
+  fi
+
+  if [ ! -f "$plugin_dir/db.copy" ]; then
+    red "SQLite db.php drop-in not found at [$plugin_dir/db.copy]"
+    return
+  fi
+
+  green "Copying SQLite db.php drop-in"
+  cp "$plugin_dir/db.copy" "$drop_in"
+}
+
+install_wp() {
+  if is_wp_installed; then
+    echo "WordPress already installed at [$WP_CORE_DIR]"
+
+    if [ "$WP_USE_SQLITE" == "true" ]; then
+      install_sqlite
+    fi
+
+    return
   fi
 
   green "Installing WordPress at [$WP_CORE_DIR]"
@@ -224,8 +268,8 @@ install_wp() {
   if [[ $WP_VERSION == 'nightly' || $WP_VERSION == 'trunk' ]]; then
     mkdir -p "$CACHEDIR/wordpress-nightly"
     download "https://wordpress.org/nightly-builds/wordpress-latest.zip"  "$CACHEDIR/wordpress-nightly/wordpress-nightly.zip"
-    unzip -q "$CACHEDIR/wordpress-nightly/wordpress-nightly.zip" -d "$CACHEDIR/wordpress-nightly/"
-    mv "$CACHEDIR/wordpress-nightly/wordpress/"* "$WP_CORE_DIR"
+    unzip -qo "$CACHEDIR/wordpress-nightly/wordpress-nightly.zip" -d "$CACHEDIR/wordpress-nightly/"
+    cp -R "$CACHEDIR/wordpress-nightly/wordpress/." "$WP_CORE_DIR"
   else
     if [ "$WP_VERSION" == 'latest' ]; then
       ARCHIVE_NAME='latest'
@@ -252,30 +296,7 @@ install_wp() {
   fi
 
   if [ "$WP_USE_SQLITE" == "true" ]; then
-    if [ "$INSTALL_WP_TEST_DEBUG" = "true" ]; then
-      green "Installing sqlite-database-integration plugin"
-    fi
-
-    # Install the latest stable release from WordPress.org. The archive extracts
-    # directly to the sqlite-database-integration directory.
-    download "https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip" "$CACHEDIR/sqlite-database-integration.zip"
-
-    unzip -q "$CACHEDIR/sqlite-database-integration.zip" -d "$WP_CORE_DIR/wp-content/plugins"
-
-    # Copy the db.php file to the wp-content directory.
-    if [ -f "$WP_CORE_DIR/wp-content/db.php" ]; then
-      yellow "db.php already exists, skipping"
-    else
-      if [ -f "$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration/db.copy" ]; then
-        if [ "$INSTALL_WP_TEST_DEBUG" = "true" ]; then
-          green "Copying SQLite db.php drop-in"
-        fi
-
-        cp "$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration/db.copy" "$WP_CORE_DIR/wp-content/db.php"
-      else
-        red "SQLite db.php drop-in not found at [$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration/db.copy]"
-      fi
-    fi
+    install_sqlite
   else
     if [ "$INSTALL_WP_TEST_DEBUG" = "true" ]; then
       green "Installing mysqli db.php drop-in"
@@ -285,29 +306,37 @@ install_wp() {
   fi
 }
 
+# Escape a value for use as a replacement in a sed command delimited by "|".
+sed_escape() {
+  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
+# Replace the placeholders in a wp-tests-config.php file.
+configure_tests_config() {
+  local config="$1"
+
+  # The backup suffix is required for in-place edits to work with both GNU and macOS sed.
+  sed -i.bak \
+    -e "s|dirname( __FILE__ ) . '/src/'|'$(sed_escape "${WP_CORE_DIR%/}")/'|" \
+    -e "s|youremptytestdbnamehere|$(sed_escape "$DB_NAME")|" \
+    -e "s|yourusernamehere|$(sed_escape "$DB_USER")|" \
+    -e "s|yourpasswordhere|$(sed_escape "$DB_PASS")|" \
+    -e "s|localhost|$(sed_escape "$DB_HOST")|" \
+    "$config"
+
+  rm -f "$config.bak"
+}
+
 install_config() {
-  # portable in-place argument for both GNU sed and Mac OSX sed
-  if [[ $(uname -s) == 'Darwin' ]]; then
-    local ioption='-i.bak'
-  else
-    local ioption='-i'
+  if [ -f "$WP_CORE_DIR/wp-tests-config.php" ]; then
+    yellow "wp-tests-config.php already exists, skipping"
+    return
   fi
 
   green "Installing wp-tests-config.php"
 
-  if [ ! -f wp-tests-config.php ]; then
-    download https://raw.githubusercontent.com/alleyinteractive/mantle-ci/HEAD/wp-tests-config-sample.php "$WP_CORE_DIR/wp-tests-config.php"
-
-    # remove all forward slashes in the end
-    # shellcheck disable=SC2001
-    WP_CORE_DIR=$(echo "$WP_CORE_DIR" | sed "s:/\+$::")
-
-    sed $ioption "s:dirname( __FILE__ ) . '/src/':'$WP_CORE_DIR/':" "$WP_CORE_DIR"/wp-tests-config.php
-    sed $ioption "s/youremptytestdbnamehere/$DB_NAME/" "$WP_CORE_DIR"/wp-tests-config.php
-    sed $ioption "s/yourusernamehere/$DB_USER/" "$WP_CORE_DIR"/wp-tests-config.php
-    sed $ioption "s/yourpasswordhere/$DB_PASS/" "$WP_CORE_DIR"/wp-tests-config.php
-    sed $ioption "s|localhost|${DB_HOST}|" "$WP_CORE_DIR"/wp-tests-config.php
-  fi
+  download https://raw.githubusercontent.com/alleyinteractive/mantle-ci/HEAD/wp-tests-config-sample.php "$WP_CORE_DIR/wp-tests-config.php"
+  configure_tests_config "$WP_CORE_DIR/wp-tests-config.php"
 }
 
 install_test_suite() {
@@ -318,14 +347,8 @@ install_test_suite() {
 
   green "Installing core test suite to $WP_TESTS_DIR"
 
-  # portable in-place argument for both GNU sed and Mac OSX sed
-  if [[ $(uname -s) == 'Darwin' ]]; then
-    local ioption='-i .bak'
-  else
-    local ioption='-i'
-  fi
-
   # Grab a copy of wordpress-develop with the requested branch or tag.
+  rm -rf /tmp/wordpress-develop-github
   git clone --depth=1 --quiet --branch="$WP_TESTS_TAG" https://github.com/wordpress/wordpress-develop /tmp/wordpress-develop-github
 
   # set up testing suite if it doesn't yet exist
@@ -336,18 +359,9 @@ install_test_suite() {
     cp -R /tmp/wordpress-develop-github/tests/phpunit/data "$WP_TESTS_DIR"
   fi
 
-  if [ ! -f wp-tests-config.php ]; then
+  if [ ! -f "$WP_TESTS_DIR/wp-tests-config.php" ]; then
     cp /tmp/wordpress-develop-github/wp-tests-config-sample.php "$WP_TESTS_DIR/wp-tests-config.php"
-
-    # Remove the trailing forward slash
-    # shellcheck disable=SC2001
-    WP_CORE_DIR=$(echo "$WP_CORE_DIR" | sed "s:/\+$::")
-
-    sed "$ioption" "s:dirname( __FILE__ ) . '/src/':'$WP_CORE_DIR/':" "$WP_TESTS_DIR"/wp-tests-config.php
-    sed "$ioption" "s/youremptytestdbnamehere/$DB_NAME/" "$WP_TESTS_DIR"/wp-tests-config.php
-    sed "$ioption" "s/yourusernamehere/$DB_USER/" "$WP_TESTS_DIR"/wp-tests-config.php
-    sed "$ioption" "s/yourpasswordhere/$DB_PASS/" "$WP_TESTS_DIR"/wp-tests-config.php
-    sed "$ioption" "s|localhost|${DB_HOST}|" "$WP_TESTS_DIR"/wp-tests-config.php
+    configure_tests_config "$WP_TESTS_DIR/wp-tests-config.php"
   fi
 }
 
