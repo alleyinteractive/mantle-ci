@@ -15,6 +15,11 @@ if [ ! -d "$WP_CORE_DIR/wp-admin" ]; then
   exit 1
 fi
 
+if [ ! -f "$WP_CORE_DIR/wp-settings.php" ]; then
+  echo "$WP_CORE_DIR/wp-settings.php does not exist."
+  exit 1
+fi
+
 if [ ! -f "$WP_CORE_DIR/wp-tests-config.php" ]; then
   echo "$WP_CORE_DIR/wp-tests-config.php does not exist."
   exit 1
@@ -78,6 +83,11 @@ else
   # Check if the SQLite plugin is installed.
   if [ ! -f "$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php" ]; then
     echo "$WP_CORE_DIR/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php does not exist."
+    exit 1
+  fi
+
+  if ! grep -q "SQLITE_DB_DROPIN_VERSION" "$WP_CORE_DIR/wp-content/db.php"; then
+    echo "$WP_CORE_DIR/wp-content/db.php is not the SQLite drop-in."
     exit 1
   fi
 fi

@@ -42,6 +42,12 @@ jobs:
           # install-wp-tests.sh <db-name> <db-user> <db-pass> <db-host> <wp-version> <skip-database-creation> <install-vip-mu-plugins> <install-object-cache>
           bash install-wp-tests.sh wordpress_unit_tests root root localhost "$WP_VERSION" false true ${{ matrix.object }}
           bash bin/test-script.sh
+      - name: "Remove files and check that the installation is repaired"
+        shell: bash
+        run: |
+          rm "$WP_CORE_DIR/wp-settings.php" "$WP_CORE_DIR/wp-tests-config.php" "$WP_CORE_DIR/wp-content/db.php"
+          bash install-wp-tests.sh wordpress_unit_tests root root localhost "$WP_VERSION" false true ${{ matrix.object }}
+          bash bin/test-script.sh
 
   check:
     if: always()
